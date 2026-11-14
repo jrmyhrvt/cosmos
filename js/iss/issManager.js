@@ -469,6 +469,16 @@ export const ISS_RING_FACTOR = 1.03;
 // sie mit dem Zoom mit, statt eine Pixelgroesse zu behalten.
 export const ISS_MODELL_ANTEIL = 0.105;
 
+// Ab diesem Zoom gehoert das Ziehen der Station selbst: der Finger dreht dann
+// um das Modell statt die Erde zu bewegen. Darunter ist die Station so klein,
+// dass sie sonst nur den Globus-Zug abfangen wuerde.
+export const ISS_INTERAKTIV_ZOOM = 6;
+
+// Groesste Kantenlaenge des Modells, als Anteil der kuerzeren Fensterseite.
+// Die Station sitzt auf ihrem Punkt und waechst mit dem Zoom mit - aber nicht
+// ueber diese Grenze hinaus, sonst fuellt sie bei tiefem Zoom das ganze Bild.
+const MODELL_MAX_ANTEIL = 0.5;
+
 export function globePointOnNearSide(instance, lon, lat){
   return globePointVisibility(instance, lon, lat) > 0;
 }
@@ -515,10 +525,15 @@ function modellVorbereiten(instance){
       el.className = "iss-globe-model";
       el.setAttribute("src", "assets/iss/ISS_stationary.glb");
       el.setAttribute("alt", (TRANSLATIONS[currentLang] || {}).iss_model_alt || "");
-      el.setAttribute("exposure", "1.1");
-      // Kein Schlagschatten: die Station schwebt im All, es gibt keineFlaeche,
-      // auf der der Schatten landen koennte.
+      // Das Modell steht vor der hellen Erdscheibe. Etwas mehr Belichtung und
+      // eine neutrale Umgebungsbeleuchtung heben die weissen Module ab, ohne
+      // die Textur auszubrennen; ein weicher Schatten loest die Station vom
+      // Hintergrund, ohne eine Flaeche zu zeigen, auf der er landen koennte.
+      el.setAttribute("exposure", "1.35");
+      el.setAttribute("environment-image", "neutral");
+      el.setAttribute("tone-mapping", "aces");
       el.setAttribute("shadow-intensity", "0");
+      el.setAttribute("camera-orbit", "35deg 70deg auto");
       el.setAttribute("auto-rotate", "");
       el.setAttribute("rotation-per-second", "10deg");
       el.setAttribute("interaction-prompt", "none");
@@ -552,19 +567,59 @@ function modellVorbereiten(instance){
 function setzeModell(instance, punkt, anteil){
   const el = instance.modellEl;
   if(!el || !instance.modellGeladen) return false;
-  const size = instance.radius * instance.zoom * ISS_MODELL_ANTEIL * (instance.modellFaktor || MODELL_HUELLKUGEL);
+  // Punkt und Radius rechnen in Geraetepixeln, CSS-Transforms dagegen in
+  // CSS-Pixeln. Ohne diese Umrechnung sitzt das Modell auf einem dpr-2-Geraet
+  // (iPad, Retina-Mac) neben dem Punkt statt darauf.
+  const dpr = instance.dpr || 1;
+  const roh = instance.radius * instance.zoom * ISS_MODELL_ANTEIL * (instance.modellFaktor || MODELL_HUELLKUGEL);
+  const max = Math.min(instance.width, instance.height) * MODELL_MAX_ANTEIL;
+  const size = Math.min(roh, max) / dpr;
+
+  // Nah genug dran: das Modell laesst sich jetzt selbst drehen. Weiter weg
+  // bleibt der Globus bedienbar und das Modell nimmt keine Gesten an.
+  const interaktiv = instance.zoom >= ISS_INTERAKTIV_ZOOM;
+  if(el.hasAttribute("camera-controls") !== interaktiv){
+    el.toggleAttribute("camera-controls", interaktiv);
+    el.classList.toggle("interaktiv", interaktiv);
+    setzeHinweis(instance, interaktiv);
+  }
+
   el.style.visibility = "visible";
   el.style.opacity = anteil.toFixed(3);
   // Das Element ist unveraendert 300 px gross und wird nur skaliert: eine
   // Aenderung der Kantenlaenge wuerde model-viewer zu einem Neuaufbau der
   // Szene zwingen.
   const s = Math.max(0.02, size / MODELL_KANTE);
-  el.style.transform = `translate(${(punkt[0] - MODELL_KANTE / 2).toFixed(1)}px,${(punkt[1] - MODELL_KANTE / 2).toFixed(1)}px) scale(${s.toFixed(4)})`;
+  const x = punkt[0] / dpr - MODELL_KANTE / 2;
+  const y = punkt[1] / dpr - MODELL_KANTE / 2;
+  el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) scale(${s.toFixed(4)})`;
   return true;
 }
 
+// Hinweis unter der Kugel an den Zustand anpassen: solange die Station klein
+// ist, dreht und zoomt der Globus; ab dem nahen Zoom gehoert die Geste dem
+// Modell.
+function setzeHinweis(instance, interaktiv){
+  if(instance.hinweisAktiv === interaktiv) return;
+  instance.hinweisAktiv = interaktiv;
+  const hinweis = instance.canvas.parentElement?.querySelector(".globe-hint");
+  if(!hinweis) return;
+  const texte = TRANSLATIONS[currentLang] || {};
+  hinweis.textContent = (interaktiv && texte.iss_3d_hint) || texte.globe_zoom_hint || hinweis.textContent;
+}
+
 function versteckeModell(instance){
-  if(instance.modellEl) instance.modellEl.style.visibility = "hidden";
+  if(instance.modellEl){
+    instance.modellEl.style.visibility = "hidden";
+    // Beim Herauszoomen oder hinter dem Horizont darf das Modell keine Gesten
+    // mehr abfangen; der Hinweis gehoert dann wieder dem Globus.
+    if(instance.modellEl.hasAttribute("camera-controls")){
+      instance.modellEl.removeAttribute("camera-controls");
+      instance.modellEl.classList.remove("interaktiv");
+      setzeHinweis(instance, false);
+    }
+  }
+  instance.modellAnteil = 0;
 }
 
 /* --- Sterne hinter dem Globus ---------------------------------------------
@@ -838,8 +893,8 @@ export function drawGlobeFrame(instance, world){
     // Ab diesem Zoom wird die Station als 3D-Modell gezeigt. Alles andere
     // bleibt liegen: der Globus, die Bahnen, die Beschriftung kommen nicht weg.
     if(issPoint && instance.zoom >= 3){
-      // Bei Zoom 3 blendet die Station weich ein, ab Zoom 5 ist sie voll da.
-      const anteil = Math.max(0, Math.min(1, (instance.zoom - 3) / 2));
+      // Bei Zoom 2,5 blendet die Station weich ein, ab Zoom 4 ist sie voll da.
+      const anteil = Math.max(0, Math.min(1, (instance.zoom - 2.5) / 1.5));
       // Bei starkem Zoom liegt die Station schnell ausserhalb des Bildes. Dann
       // wird sie gar nicht erst gesetzt, statt sie ins Leere zu stellen. Der
       // Rand ist grosszuegig, weil das Modell breiter ist als der Punkt selbst.
@@ -847,8 +902,9 @@ export function drawGlobeFrame(instance, world){
         issPoint[0] < -instance.px(120) || issPoint[0] > instance.width + instance.px(120) ||
         issPoint[1] < -instance.px(120) || issPoint[1] > instance.height + instance.px(120);
       if(anteil > 0 && !ausserhalb &&
-         globePointVisibility(instance, currentIssLon, currentIssLat) > 0){
-        setzeModell(instance, issPoint, anteil);
+         globePointVisibility(instance, currentIssLon, currentIssLat) > 0 &&
+         setzeModell(instance, issPoint, anteil)){
+        instance.modellAnteil = anteil;
       } else {
         versteckeModell(instance);
       }
@@ -860,9 +916,11 @@ export function drawGlobeFrame(instance, world){
   // Die Markierung wird nach dem Kugel-Clip gezeichnet, damit sie am Rand
   // nicht abgeschnitten wird.
   // Liegt die Station gerade hinter dem Horizont, wird die Markierung ganz
-  // ausgeblendet - sie soll nicht durch die Erde scheinen.
+  // ausgeblendet - sie soll nicht durch die Erde scheinen. Sobald das 3D-Modell
+  // sichtbar ist, uebernimmt die Station selbst die Markierung; der rote Punkt
+  // wuerde sonst mitten auf ihr sitzen.
   const issVorn = issPoint ? globePointVisibility(instance, currentIssLon, currentIssLat) > 0 : false;
-  if(issPoint && issVorn){
+  if(issPoint && issVorn && instance.modellAnteil < 0.6){
     const alpha = 1;
     const pulse = 0.5 + 0.5 * Math.sin(Date.now() / 520);
     const fontSize = instance.px(10);
@@ -1057,6 +1115,10 @@ export function mountGlobe(canvasId, statusId, options = {}){
     modellGeladen: false,
     modellLaeuft: false,
     modellFaktor: 0,
+    // 0 = nur roter Punkt, >0 = Anteil, mit dem das 3D-Modell eingeblendet ist.
+    modellAnteil: 0,
+    // Zuletzt gesetzter Hinweistext-Zustand (Globus oder Station).
+    hinweisAktiv: null,
     userMoved: false,
     dragging: false,
     lastX: 0,
@@ -1077,6 +1139,9 @@ export function mountGlobe(canvasId, statusId, options = {}){
   // ISS-Marker und Bodenspur erscheinen nur auf dem ISS-Globus der Live-Seite.
   instance.showIss = options.showIss !== false;
   instance.path = d3.geoPath(instance.projection, ctx);
+  // Der Hinweis kann bei einem erneuten Oeffnen neu aufgebaut sein; dann muss
+  // setzeHinweis() ihn wieder auf den aktuellen Zustand bringen.
+  instance.hinweisAktiv = null;
   globes.set(canvasId, instance);
 
   sizeGlobeCanvas(instance);
