@@ -6,9 +6,11 @@ und mit einem Commit gespeichert.** Es gibt keinen anderen Zustandsspeicher — 
 Runde beendet, schreibt den Stand in `PROJEKT.md`.
 
 - Projekt: COSMOS (statische Web-App, kein Build, kein npm).
-- Repo: `/Users/dario/github/cosmos`, Branch `main`, Remote `origin`.
+- Repo: `C:\Users\Horvat\Documents\Standardprojekt` (Windows), Branch `main`, Remote `origin`.
 - Live: https://jrmyhrvt.github.io/cosmos/
 - Projektstand: siehe [PROJEKT.md](./PROJEKT.md)
+- **Push-Regel: Es wird nur gepusht, wenn der Nutzer es ausdrücklich befiehlt
+  („push"). Bis dahin bleiben alle Commits lokal.**
 
 ---
 
@@ -19,30 +21,38 @@ Runde beendet, schreibt den Stand in `PROJEKT.md`.
 - Prüfen, ob das aktuelle Ziel zu einem offenen Todo gehört.
 
 ### Schritt 1 — Arbeiten
-- Nur im Repo `/Users/dario/github/cosmos` ändern. Den älteren Klon unter
-  `/Users/dario/Documents/Default Project/cosmos` **nicht** anfassen.
+- Nur im Repo `C:\Users\Horvat\Documents\Standardprojekt` ändern. Andere Kopien
+  (älterer Mac-Klon `/Users/dario/github/cosmos`, `/Users/dario/Documents/Default
+  Project/cosmos`) **nicht** anfassen.
 
 ### Schritt 2 — Verifizieren
-- **Kein** `node`/`npm`/`deno`/`bun` vorhanden.
-- Syntaxprüfung per JavaScriptCore:
-  `/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc`
-  (Export-/Importzeilen vorher entfernen: `sed 's/^export //'`, `s/^import .*//`).
-- Funktionsprüfung per CDP-Harness im Ordner
-  `/var/folders/lj/944tz8d94qvd3h4s_ysq7s340000gn/T/opencode/sc/`:
-  `cdp_nc.run_nc(url, wait_ms, expression, await_promise)` lädt cachefrei.
-- Regel: **keine JS-Fehler** in der Konsole, betroffene Funktion nachweislich aktiv
-  (z. B. Pixel-/DOM-Messung). Headless-Rendering ist Software-Rendering — FPS sind
-  dort **nicht** aussagekräftig.
+- Arbeitsrechner ist Windows: **kein** `node`/`npm`/`deno`/`bun`. Python 3.14 ist
+  über den Launcher `py` vorhanden.
+- Lokaler Server: im Repo-Ordner `py -m http.server 8901` starten, dann
+  `http://127.0.0.1:8901/index.html` im Browser öffnen.
+- Prüfung über die Browser-Werkzeuge: **keine JS-Fehler** in der Konsole, Netzwerk
+  beachten (404, fehlende Dateien), betroffene Funktion nachweislich aktiv
+  (DOM-/Pixel-Messung). Screenshot bei Bedarf zur Kontrolle.
+- Cachefrei laden: Query-Parameter `?cb=<zufall>` an die URL hängen oder hart neu laden.
+- Headless- bzw. Software-Rendering: FPS sind dort **nicht** aussagekräftig.
 
-### Schritt 3 — Committen und pushen
+### Schritt 3 — Committen (Push nur auf Befehl)
 - `git status` und `git diff` prüfen, nur gewollte Dateien stagen.
 - Nachricht im Repo-Stil: deutsch, ohne Umlaute, kurz, ein Thema pro Commit.
-- `git push origin main`.
+- **Nicht pushen, solange der Nutzer keinen Push-Befehl gibt.** Stattdessen
+  Commit-Hash und offene Punkte melden.
+- Auf Befehl: `git push origin main`.
 
-### Schritt 4 — Live prüfen (Pages-Deploy ~10–70 s)
-- Lokalen und ausgelieferten Hash vergleichen, mit Cache-Buster:
-  `curl -s "https://jrmyhrvt.github.io/cosmos/<datei>?cb=$(date +%s%N)" | shasum -a 256`
-  gegen `shasum -a 256 <datei>`. Wiederholen, bis identisch.
+### Schritt 4 — Live prüfen (nur nach einem Push, Pages-Deploy ~10–70 s)
+- Lokalen und ausgelieferten Hash vergleichen, mit Cache-Buster (PowerShell):
+
+  ```powershell
+  curl.exe -s "https://jrmyhrvt.github.io/cosmos/<datei>?cb=$(Get-Random)" -o "$env:TEMP\cosmos-check"
+  (Get-FileHash "$env:TEMP\cosmos-check" -Algorithm SHA256).Hash
+  (Get-FileHash ".\<datei>" -Algorithm SHA256).Hash
+  ```
+
+  Wiederholen, bis beide Hashes identisch sind.
 
 ### Schritt 5 — PROJEKT.md aktualisieren (der eigentliche „Speicher")
 - **Fortschritt:** Erledigtes nach `Erledigt` verschieben, Laufendes unter `In Arbeit`.
@@ -53,16 +63,16 @@ Runde beendet, schreibt den Stand in `PROJEKT.md`.
 
 ### Schritt 6 — Doku mit speichern
 - `PROJEKT.md` committen (entweder mit dem Feature-Commit oder als eigener
-  `docs:`-Commit) und pushen.
+  `docs:`-Commit). Push erst nach Schritt 3 und nur auf Befehl.
 
 ### Schritt 7 — Abnahme
 - Bei sichtbaren Änderungen (UI, Animation, Farbe) den Nutzer um **visuelle Abnahme**
-  bitten. Es gibt keinen Bild-Input für den Agenten; Verifikation ist geometrisch bzw.
-  pixelweise und ersetzt die Sichtprüfung auf echtem Apple-Gerät nicht.
+  bitten. Screenshots der Browser-Werkzeuge helfen bei der Kontrolle, ersetzen die
+  Sichtprüfung auf einem echten Apple-Gerät aber nicht.
 
-**Definition of Done für eine Runde:** geändert → verifiziert (jsc und/oder CDP, keine
-Fehler) → committet → gepusht → live byte-identisch → `PROJEKT.md` aktualisiert und
-gespeichert.
+**Definition of Done für eine Runde:** geändert → verifiziert (Browser-Konsole, keine
+Fehler) → committet → `PROJEKT.md` aktualisiert und gespeichert → **nach Push-Befehl**
+gepusht und live byte-identisch.
 
 ---
 
@@ -74,8 +84,10 @@ gespeichert.
   `js/translations.js` (Texte, `SVG_ICONS`, DE/EN/ES),
   `js/glostar/glostar.js` + `js/glostar/glostarDataSpace.js` (Lexikon),
   `js/iss/issManager.js` (Globus, Himmel, ISS-Bahn).
-- Dev-Server lokal: `http://127.0.0.1:8901/index.html` (Repo), 8766 = ältere Kopie.
-- Deploy: GitHub Pages aus Branch `main`.
+- Arbeitsumgebung: Windows, Git, Python 3.14 (`py`); kein node/npm.
+- Dev-Server lokal: `py -m http.server 8901` im Repo-Ordner,
+  `http://127.0.0.1:8901/index.html`.
+- Deploy: GitHub Pages aus Branch `main`, automatisch nach jedem Push (~10–70 s).
 
 ## 3. Konventionen
 
@@ -87,5 +99,6 @@ gespeichert.
 
 ## 4. Was der Nutzer tun muss
 
+- Push-Befehl geben, wenn lokale Commits live gehen sollen.
 - Sichtprüfung auf iPad/Mac (der Agent sieht keine Bilder).
 - Nach iOS-Caching App-Icon ggf. neu zum Home-Screen hinzufügen.
