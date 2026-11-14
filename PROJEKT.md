@@ -4,7 +4,7 @@ Statische Web-App (iPad/Mac) mit Startfenster, Live-Events, History, GloStar-Lex
 und ISS-Live-Globus. Kein Build, kein npm. Auslieferung über GitHub Pages.
 
 - Live: https://jrmyhrvt.github.io/cosmos/
-- Repo: `/Users/dario/github/cosmos` (Branch `main`)
+- Repo: `C:\Users\Horvat\Documents\Standardprojekt` (Branch `main`)
 - Verbindlicher Arbeitsablauf: siehe [AGENTS.md](./AGENTS.md)
 
 ---
@@ -71,6 +71,7 @@ und ISS-Live-Globus. Kein Build, kein npm. Auslieferung über GitHub Pages.
 | 2026-10-17 | **Globus-Zoom bis 50** (`GLOBE_ZOOM_MIN`/`GLOBE_ZOOM_MAX`); ISS-Modellgröße jetzt `radius · zoom · ISS_MODELL_ANTEIL · Hüllkugel-Faktor` (der Zoom-Faktor fehlte). | Der Nutzer wollte deutlich näher an die Station heran. Die höhere Zoomgrenze und der mitwachsende Faktor lassen das Modell beim Hineinzoomen bis über den Bildschirm wachsen. |
 | 2026-10-17 | **Freie Vollbild-Ansicht der Station** (neues `js/iss/issDetailView.js`, `model-viewer` mit `camera-controls`, Öffnen per Knopf auf der ISS-Seite; Zurück per Knopf, Esc und Wischgeste). | Vorbild war NASA Eyes: die Station soll frei umkreisbar und bis in jedes Detail zoombar sein. Auf dem Globus ist das Modell fest im Bild verankert und lässt sich nicht umkreisen. |
 | 2026-10-17 | **Wischgeste nach links = eine Ebene zurück** (offene Detailseite bzw. 3D-Ansicht schließen, sonst Startansicht), kein Browser-`history.back()`. Wischen auf Kugel, Modell und Bedienelementen wird ignoriert. | COSMOS ist eine einzige Seite mit Tabs und eigenen Detailseiten – der Browser-Verlauf kennt diese Ebenen nicht, `history.back()` verließ die Seite statt zurückzugehen. |
+| 2026-11-14 | Arbeitsumgebung ist **Windows** (`C:\Users\Horvat\Documents\Standardprojekt`): Verifikation per `py -m http.server 8901` und Browser-Konsole statt jsc/CDP. **Push nur auf ausdrücklichen Befehl** des Nutzers, bis dahin bleiben Commits lokal. | Der alte Ablauf setzte einen Mac mit JavaScriptCore und CDP-Harness voraus; beides gibt es hier nicht. Pushen erst nach Freigabe, damit jede Änderung vor dem Live-Deploy abgenommen werden kann. |
 
 ---
 
@@ -90,6 +91,7 @@ Neueste Einträge oben. Format: `Datum | Commit | Änderung`.
 
 | Datum      | Commit    | Änderung |
 |------------|-----------|----------|
+| 2026-11-14 | `b81ae8d` | AGENTS.md auf Windows-Arbeitsplatz umgestellt (Python-Server, Browser-Konsole statt jsc/CDP), Push nur auf ausdruecklichen Befehl. |
 | 2026-10-17 | `216f0a0` | ISS: freie 3D-Ansicht der Station wie bei NASA Eyes – drehen und bis ins Detail zoomen, Zurück per Knopf, Esc und Wischgeste. |
 | 2026-10-17 | `8f96cb0` | ISS: Globus-Zoom bis 50, Modell wächst mit dem Zoom; Wischgeste nach links geht eine Ebene zurück (in-app statt Browser-Verlauf). |
 | 2026-10-05 | `40490b1` | ISS-Globus: dritte Detailstufe ab Zoom 8 aus Natural Earth 10m (0,02 Grad), sichtbares Fenster mit Clipping (Sutherland-Hodgman), Polschutz und feinere Länderumrandung aus 10m. |
