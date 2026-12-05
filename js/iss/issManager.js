@@ -461,23 +461,26 @@ export function globePointVisibility(instance, lon, lat){
 // Kugel mit und sieht auf jedem Bildschirm gleich aus.
 export const ISS_RING_FACTOR = 1.03;
 
-// Wie gross die Station auf dem Globus gezeigt wird, als Anteil des Kugelradius.
-// Die echte ISS ist 0,0017 % des Erdradius und damit ein Punkt - sie muss also
-// ueberhoeht werden. Der Wert ist aus dem alten, gezeichneten Modell
-// uebernommen: bei maximalem Zoom nimmt die Station damit rund zwei Drittel der
-// Bildhoehe ein, davor ist sie ein kleiner Punkt. In der Szene verankert waechst
-// sie mit dem Zoom mit, statt eine Pixelgroesse zu behalten.
-export const ISS_MODELL_ANTEIL = 0.105;
+// Wie gross die Station auf dem Globus gezeigt wird, als Anteil des Kugelradius
+// je Zoomstufe. Kein fester Bildschirmwert: die Station waechst genau mit der
+// Erde mit, damit sie beim Blick auf die ganze Kugel nur ein Punkt bleibt und
+// erst tief im Zoom als Modell zu erkennen ist. Das echte Verhaeltnis (109 m zu
+// 6371 km Erdradius) waere selbst bei Zoom 50 nur 0,1 px gross; 0.01 entspricht
+// rund 64 km und macht sie bei Zoom 50 etwa ein Drittel der kuerzeren
+// Fensterseite gross.
+export const ISS_MODELL_ANTEIL = 0.01;
 
-// Ab diesem Zoom gehoert das Ziehen der Station selbst: der Finger dreht dann
-// um das Modell statt die Erde zu bewegen. Darunter ist die Station so klein,
-// dass sie sonst nur den Globus-Zug abfangen wuerde.
-export const ISS_INTERAKTIV_ZOOM = 6;
+// Unter dieser Groesse (CSS-Pixel) bleibt nur der rote Punkt stehen: ein zwei
+// Pixel grosses Modell waere unsichtbar und wuerde nur flackern.
+const MODELL_SICHTBAR_PX = 12;
 
-// Groesste Kantenlaenge des Modells, als Anteil der kuerzeren Fensterseite.
-// Die Station sitzt auf ihrem Punkt und waechst mit dem Zoom mit - aber nicht
-// ueber diese Grenze hinaus, sonst fuellt sie bei tiefem Zoom das ganze Bild.
-const MODELL_MAX_ANTEIL = 0.5;
+// Ab dieser Groesse ist das Modell voll eingeblendet; der rote Punkt tritt
+// dann zurueck. Dazwischen blendet es weich ein.
+const MODELL_VOLL_PX = 18;
+
+// Ab dieser Groesse gehoert das Ziehen der Station selbst: darunter ist sie zu
+// klein zum Greifen, und die Geste muss weiter die Erde drehen.
+const MODELL_INTERAKTIV_PX = 42;
 
 export function globePointOnNearSide(instance, lon, lat){
   return globePointVisibility(instance, lon, lat) > 0;
@@ -497,8 +500,8 @@ const MODELL_KANTE = 300;            // Kantenlaenge des Viewer-Elements in CSS-
 // das Bild passt. Die Station ist ein aus Platten gebautes Gitter, ihre
 // Huellkugel ist also groesser als ihre laengste Ausdehnung und nur ein Teil des
 // Bildes fuellt sie wirklich. Wie viel genau, misst der Viewer selbst aus
-// (getBounds); ohne diese Zahl erschiene sie auf dem Globus zu klein.
-const MODELL_HUELLKUGEL = 1.4;      // nur der Notfall, falls getBounds fehlt
+// (getDimensions); ohne diese Zahl erschiene sie auf dem Globus zu klein.
+const MODELL_HUELLKUGEL = 1.4;      // nur der Notfall, falls getDimensions fehlt
 
 let modelViewerLaden = null;
 function ladeModelViewer(){
@@ -534,16 +537,24 @@ function modellVorbereiten(instance){
       el.setAttribute("tone-mapping", "aces");
       el.setAttribute("shadow-intensity", "0");
       el.setAttribute("camera-orbit", "35deg 70deg auto");
+      // Zoomen und Verschieben bleiben Sache des Globus. Die Station soll sich
+      // nur drehen lassen, nicht im eigenen Viereck herangeholt oder verschoben
+      // werden - sonst loest sie sich vom ISS-Punkt.
+      el.setAttribute("disable-zoom", "");
+      el.setAttribute("disable-pan", "");
       el.setAttribute("auto-rotate", "");
       el.setAttribute("rotation-per-second", "10deg");
       el.setAttribute("interaction-prompt", "none");
       el.setAttribute("loading", "eager");
       el.style.visibility = "hidden";
       el.addEventListener("load", () => {
-        const b = typeof el.getBounds === "function" ? el.getBounds() : null;
-        const dx = b ? b.max.x - b.min.x : 0;
-        const dy = b ? b.max.y - b.min.y : 0;
-        const dz = b ? b.max.z - b.min.z : 0;
+        // getDimensions() liefert die Kantenlaengen des Modells in Metern.
+        // getBounds() gibt es in model-viewer 4.3 nicht - der alte Aufruf fiel
+        // deshalb immer auf den Notfallwert zurueck.
+        const d = typeof el.getDimensions === "function" ? el.getDimensions() : null;
+        const dx = d ? d.x : 0;
+        const dy = d ? d.y : 0;
+        const dz = d ? d.z : 0;
         const laenge = Math.max(dx, dy, dz);
         const diagonale = Math.hypot(dx, dy, dz);
         instance.modellFaktor = laenge > 0 && diagonale > 0
@@ -564,20 +575,27 @@ function modellVorbereiten(instance){
 
 // Das echte Modell auf die Stelle der Station setzen. Gibt false zurueck, wenn es
 // noch nicht geladen ist - bis dahin ist an der Stelle nur der rote Punkt.
-function setzeModell(instance, punkt, anteil){
+function setzeModell(instance, punkt){
   const el = instance.modellEl;
   if(!el || !instance.modellGeladen) return false;
   // Punkt und Radius rechnen in Geraetepixeln, CSS-Transforms dagegen in
   // CSS-Pixeln. Ohne diese Umrechnung sitzt das Modell auf einem dpr-2-Geraet
   // (iPad, Retina-Mac) neben dem Punkt statt darauf.
   const dpr = instance.dpr || 1;
-  const roh = instance.radius * instance.zoom * ISS_MODELL_ANTEIL * (instance.modellFaktor || MODELL_HUELLKUGEL);
-  const max = Math.min(instance.width, instance.height) * MODELL_MAX_ANTEIL;
-  const size = Math.min(roh, max) / dpr;
+  const size = instance.radius * instance.zoom * ISS_MODELL_ANTEIL * (instance.modellFaktor || MODELL_HUELLKUGEL) / dpr;
 
-  // Nah genug dran: das Modell laesst sich jetzt selbst drehen. Weiter weg
-  // bleibt der Globus bedienbar und das Modell nimmt keine Gesten an.
-  const interaktiv = instance.zoom >= ISS_INTERAKTIV_ZOOM;
+  // Ganz klein bleibt der rote Punkt die Markierung; erst ab der sichtbaren
+  // Groesse uebernimmt das Modell und blendet bis MODELL_VOLL_PX auf.
+  if(size < MODELL_SICHTBAR_PX){
+    versteckeModell(instance);
+    return false;
+  }
+  const anteil = Math.min(1, (size - MODELL_SICHTBAR_PX) / (MODELL_VOLL_PX - MODELL_SICHTBAR_PX));
+
+  // Erst wenn die Station gross genug ist, dreht der Finger sie selbst. Darunter
+  // bleibt das Ziehen beim Globus - ein winziges Modell wuerde sonst nur die
+  // Geste abfangen.
+  const interaktiv = size >= MODELL_INTERAKTIV_PX;
   if(el.hasAttribute("camera-controls") !== interaktiv){
     el.toggleAttribute("camera-controls", interaktiv);
     el.classList.toggle("interaktiv", interaktiv);
@@ -589,16 +607,17 @@ function setzeModell(instance, punkt, anteil){
   // Das Element ist unveraendert 300 px gross und wird nur skaliert: eine
   // Aenderung der Kantenlaenge wuerde model-viewer zu einem Neuaufbau der
   // Szene zwingen.
-  const s = Math.max(0.02, size / MODELL_KANTE);
+  const s = Math.max(0.002, size / MODELL_KANTE);
   const x = punkt[0] / dpr - MODELL_KANTE / 2;
   const y = punkt[1] / dpr - MODELL_KANTE / 2;
   el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) scale(${s.toFixed(4)})`;
+  instance.modellGroesse = size;
   return true;
 }
 
 // Hinweis unter der Kugel an den Zustand anpassen: solange die Station klein
-// ist, dreht und zoomt der Globus; ab dem nahen Zoom gehoert die Geste dem
-// Modell.
+// ist, dreht und zoomt der Globus; ab der greifbaren Groesse gehoert das
+// Drehen dem Modell.
 function setzeHinweis(instance, interaktiv){
   if(instance.hinweisAktiv === interaktiv) return;
   instance.hinweisAktiv = interaktiv;
@@ -619,7 +638,7 @@ function versteckeModell(instance){
       setzeHinweis(instance, false);
     }
   }
-  instance.modellAnteil = 0;
+  instance.modellGroesse = 0;
 }
 
 /* --- Sterne hinter dem Globus ---------------------------------------------
@@ -890,25 +909,15 @@ export function drawGlobeFrame(instance, world){
     // Kugel. Deshalb laeuft die ISS buendig in ihrer Spur - so soll es sein.
     issPoint = schweben(projection([currentIssLon, currentIssLat]));
 
-    // Ab diesem Zoom wird die Station als 3D-Modell gezeigt. Alles andere
-    // bleibt liegen: der Globus, die Bahnen, die Beschriftung kommen nicht weg.
-    if(issPoint && instance.zoom >= 3){
-      // Bei Zoom 2,5 blendet die Station weich ein, ab Zoom 4 ist sie voll da.
-      const anteil = Math.max(0, Math.min(1, (instance.zoom - 2.5) / 1.5));
-      // Bei starkem Zoom liegt die Station schnell ausserhalb des Bildes. Dann
-      // wird sie gar nicht erst gesetzt, statt sie ins Leere zu stellen. Der
-      // Rand ist grosszuegig, weil das Modell breiter ist als der Punkt selbst.
-      const ausserhalb = !issPoint ||
-        issPoint[0] < -instance.px(120) || issPoint[0] > instance.width + instance.px(120) ||
-        issPoint[1] < -instance.px(120) || issPoint[1] > instance.height + instance.px(120);
-      if(anteil > 0 && !ausserhalb &&
-         globePointVisibility(instance, currentIssLon, currentIssLat) > 0 &&
-         setzeModell(instance, issPoint, anteil)){
-        instance.modellAnteil = anteil;
-      } else {
-        versteckeModell(instance);
-      }
-    } else {
+    // Das Modell wird in jedem Zoom gesetzt und waechst mit der Kugel mit. Nur
+    // wenn die Station hinter dem Horizont oder weit ausserhalb des Bildes
+    // liegt, verschwindet es; sonst haengt es immer an seinem Punkt.
+    const ausserhalb = !issPoint ||
+      issPoint[0] < -instance.px(120) || issPoint[0] > instance.width + instance.px(120) ||
+      issPoint[1] < -instance.px(120) || issPoint[1] > instance.height + instance.px(120);
+    if(ausserhalb ||
+       globePointVisibility(instance, currentIssLon, currentIssLat) <= 0 ||
+       !setzeModell(instance, issPoint)){
       versteckeModell(instance);
     }
   }
@@ -916,11 +925,11 @@ export function drawGlobeFrame(instance, world){
   // Die Markierung wird nach dem Kugel-Clip gezeichnet, damit sie am Rand
   // nicht abgeschnitten wird.
   // Liegt die Station gerade hinter dem Horizont, wird die Markierung ganz
-  // ausgeblendet - sie soll nicht durch die Erde scheinen. Sobald das 3D-Modell
-  // sichtbar ist, uebernimmt die Station selbst die Markierung; der rote Punkt
-  // wuerde sonst mitten auf ihr sitzen.
+  // ausgeblendet - sie soll nicht durch die Erde scheinen. Erst wenn das
+  // 3D-Modell gross genug ist, uebernimmt es die Markierung; darunter bleibt
+  // der rote Punkt, weil das Modell selbst nur wenige Pixel misst.
   const issVorn = issPoint ? globePointVisibility(instance, currentIssLon, currentIssLat) > 0 : false;
-  if(issPoint && issVorn && instance.modellAnteil < 0.6){
+  if(issPoint && issVorn && instance.modellGroesse < MODELL_VOLL_PX){
     const alpha = 1;
     const pulse = 0.5 + 0.5 * Math.sin(Date.now() / 520);
     const fontSize = instance.px(10);
@@ -1115,8 +1124,8 @@ export function mountGlobe(canvasId, statusId, options = {}){
     modellGeladen: false,
     modellLaeuft: false,
     modellFaktor: 0,
-    // 0 = nur roter Punkt, >0 = Anteil, mit dem das 3D-Modell eingeblendet ist.
-    modellAnteil: 0,
+    // Kantenlaenge des 3D-Modells in CSS-Pixeln; 0 = nicht sichtbar.
+    modellGroesse: 0,
     // Zuletzt gesetzter Hinweistext-Zustand (Globus oder Station).
     hinweisAktiv: null,
     userMoved: false,

@@ -100,7 +100,7 @@
      Statuszeile, Zoom-Knoepfen und Hinweis, die spaeter im Container stehen.
      Ohne Zeiger-Zugriff, damit das Ziehen weiter die Kugel dreht. Erst wenn
      die Station gross genug ist, bekommt sie die Geste selbst (siehe
-     .iss-globe-model.interaktiv und ISS_INTERAKTIV_ZOOM). */
+     .iss-globe-model.interaktiv und MODELL_INTERAKTIV_PX). */
   .iss-globe-model{position:absolute;left:0;top:0;width:300px;height:300px;pointer-events:none;background:transparent;--poster-color:transparent}
   .iss-globe-model.interaktiv{pointer-events:auto;touch-action:none;cursor:grab}
   .iss-globe-model.interaktiv:active{cursor:grabbing}
