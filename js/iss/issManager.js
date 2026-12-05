@@ -89,9 +89,11 @@ export const globes = new Map();
 
 // Grenzen des Globus-Zooms. 1 = ganze Kugel. Der obere Wert ist bewusst hoch
 // gewaehlt: erst bei maximalem Zoom soll sich die Station samt Umgebung
-// wirklich im Detail ansehen lassen.
+// wirklich im Detail ansehen lassen. Bei 150 ist die Station etwa so hoch wie
+// das Kugelfenster und die sichtbare Erdkappe rund 90 km breit - weiter hinein
+// loest die feinste Karte (0,02 Grad) nur noch Stufen auf.
 export const GLOBE_ZOOM_MIN = 1;
-export const GLOBE_ZOOM_MAX = 50;
+export const GLOBE_ZOOM_MAX = 150;
 
 // Weltumschliessender Punkt je Land und sein Radius, einmal beim Laden
 // berechnet. Beim Zeichnen werden nur die Laender genommen, die den Ausschnitt
@@ -465,9 +467,9 @@ export const ISS_RING_FACTOR = 1.03;
 // je Zoomstufe. Kein fester Bildschirmwert: die Station waechst genau mit der
 // Erde mit, damit sie beim Blick auf die ganze Kugel nur ein Punkt bleibt und
 // erst tief im Zoom als Modell zu erkennen ist. Das echte Verhaeltnis (109 m zu
-// 6371 km Erdradius) waere selbst bei Zoom 50 nur 0,1 px gross; 0.01 entspricht
-// rund 64 km und macht sie bei Zoom 50 etwa ein Drittel der kuerzeren
-// Fensterseite gross.
+// 6371 km Erdradius) waere selbst bei maximalem Zoom nur ein Bruchteil eines
+// Pixels; 0.01 entspricht rund 64 km und macht sie bei Zoom 150 etwa so gross
+// wie das Kugelfenster.
 export const ISS_MODELL_ANTEIL = 0.01;
 
 // Unter dieser Groesse (CSS-Pixel) bleibt nur der rote Punkt stehen: ein zwei
@@ -495,7 +497,18 @@ export function globePointOnNearSide(instance, lon, lat){
    nicht auf, wenn die Station in den Blick kommt.
    -------------------------------------------------------------------------- */
 const MODEL_VIEWER_VERSION = "4.3.1";
-const MODELL_KANTE = 300;            // Kantenlaenge des Viewer-Elements in CSS-Pixeln
+const MODELL_KANTE = 300;            // kleinste Kantenlaenge des Viewer-Elements in CSS-Pixeln
+// Bis hierhin waechst die Renderaufloesung mit. Ein hochskaliertes 300-px-Bild
+// waere beim nahen Zoom unscharf; mehr als dieses Quadrat braucht die Station
+// auch bei maximalem Zoom nicht (sie ist dann rund 400 px gross).
+const MODELL_KANTE_MAX = 768;
+// Die Kantenlaenge waechst in groben Stufen (je 1,6-fach): jede Aenderung laesst
+// model-viewer den Puffer neu anlegen, und waehrend einer Zoom-Geste soll das
+// hoechstens zwei Mal passieren. Die Restdifferenz gleicht die Skalierung aus.
+const MODELL_KANTE_FAKTOR = 1.6;
+// Herunterschalten erst, wenn wieder deutlich Luft ist - sonst pendelt es an
+// der Stufengrenze bei jedem Frame hin und her.
+const MODELL_KANTE_LUFT = 1.15;
 // model-viewer legt das Modell so in die Kamera, dass seine Huellkugel genau in
 // das Bild passt. Die Station ist ein aus Platten gebautes Gitter, ihre
 // Huellkugel ist also groesser als ihre laengste Ausdehnung und nur ein Teil des
@@ -604,12 +617,25 @@ function setzeModell(instance, punkt){
 
   el.style.visibility = "visible";
   el.style.opacity = anteil.toFixed(3);
-  // Das Element ist unveraendert 300 px gross und wird nur skaliert: eine
-  // Aenderung der Kantenlaenge wuerde model-viewer zu einem Neuaufbau der
-  // Szene zwingen.
-  const s = Math.max(0.002, size / MODELL_KANTE);
-  const x = punkt[0] / dpr - MODELL_KANTE / 2;
-  const y = punkt[1] / dpr - MODELL_KANTE / 2;
+  // In der wirklichen Groesse rendern statt das 300-px-Bild hochzuskalieren:
+  // sonst ist die Station beim nahen Zoom nur ein unscharfer Fleck. Die Stufen
+  // wachsen mit 1,6-fach, damit waehrend einer Zoom-Geste hoechstens ein paar
+  // Puffer-Neuaufbauten anfallen.
+  let kante = instance.modellKante || MODELL_KANTE;
+  while(kante < size && kante < MODELL_KANTE_MAX){
+    kante = Math.min(MODELL_KANTE_MAX, Math.round(kante * MODELL_KANTE_FAKTOR));
+  }
+  while(kante > MODELL_KANTE && kante / MODELL_KANTE_FAKTOR >= size * MODELL_KANTE_LUFT){
+    kante = Math.round(kante / MODELL_KANTE_FAKTOR);
+  }
+  if(instance.modellKante !== kante){
+    instance.modellKante = kante;
+    el.style.width = `${kante}px`;
+    el.style.height = `${kante}px`;
+  }
+  const s = Math.max(0.002, size / kante);
+  const x = punkt[0] / dpr - kante / 2;
+  const y = punkt[1] / dpr - kante / 2;
   el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) scale(${s.toFixed(4)})`;
   instance.modellGroesse = size;
   return true;
@@ -1286,8 +1312,11 @@ export function globeZoomRaus(canvasId, faktor = 1.35){
   if(!instance) return;
   instance.zoom = Math.max(GLOBE_ZOOM_MIN, Math.min(GLOBE_ZOOM_MAX, instance.zoom * faktor));
   // Mit hineinzoomen ist die automatische Zentrierung vorbei, sonst sprengt der
-  // naechste Frame den Blick wieder auf das ganze Land zurueck.
-  if(faktor > 1) instance.userMoved = true;
+  // naechste Frame den Blick wieder auf das ganze Land zurueck. Auf der
+  // ISS-Kugel waere das falsch: dort will man beim Hineinzoomen die Station
+  // sehen, und die wandert in wenigen Sekunden aus einem so engen Bild. Wer
+  // selbst gedreht hat, bleibt trotzdem stehen (userMoved ist dann schon true).
+  if(faktor > 1 && !instance.showIss) instance.userMoved = true;
 }
 
 // Zurueck auf die ganze Kugel und wieder auf den Blickpunkt, den die Kugel
