@@ -56,6 +56,10 @@ und ISS-Live-Globus. Kein Build, kein npm. Auslieferung über GitHub Pages.
   400 px groß. Das `model-viewer`-Element wächst dafür in Stufen (300 → 480 → 768
   px), damit das Modell nicht aus einem 300-px-Bild hochskaliert wird. Auf der
   ISS-Kugel hebt Hineinzoomen die Zentrierung auf die Station nicht mehr auf.
+- ISS-Globus: **Drehen ab Zoom 50 gedrosselt**. Bis 50 bleibt die Empfindlichkeit
+  wie bisher (`0,35 / zoom`, Untergrenze `0,012`); darüber gilt zusätzlich
+  `(50 / zoom)^1.5`, bei Zoom 150 also 0,0023 °/px statt 0,012 — rund fünfmal
+  langsamer, eine Fensterhöhe Ziehen entspricht dort dem sichtbaren Ausschnitt.
 - Ganztägige Termine: Ersatzfenster **24 Stunden** statt 24 Minuten — im
   Kalender-Export (DTEND ist exklusiv) waren solche Termine dadurch unsichtbar.
 - ISS-Fixes, Kalender-Export (floating), Sternstrahlen-Symmetrie.
@@ -96,6 +100,7 @@ und ISS-Live-Globus. Kein Build, kein npm. Auslieferung über GitHub Pages.
 | 2026-11-14 | **Freie 3D-Detailansicht entfernt**: das NASA-Modell liegt fest auf dem ISS-Punkt im Kugelfenster (`setzeModell`), Größe gedeckelt auf 50 % der kürzeren Fensterseite, ab Zoom 6 mit `camera-controls` direkt drehbar; roter Punkt und Label ab Modellanteil 0,6 ausgeblendet. | Der Nutzer wollte die Station im echten ISS-Fenster sehen, nicht auf einer zweiten Seite. Der frühere Versatz und die Übergröße kamen vom DPR-Fehler: Punkt und Radius rechnen in Gerätepixeln, CSS-Transforms in CSS-Pixeln (auf iPad/Retina doppelt so groß und seitlich versetzt). |
 | 2026-11-14 | Arbeitsumgebung ist **Windows** (`C:\Users\Horvat\Documents\Standardprojekt`): Verifikation per `py -m http.server 8901` und Browser-Konsole statt jsc/CDP. **Push nur auf ausdrücklichen Befehl** des Nutzers, bis dahin bleiben Commits lokal. | Der alte Ablauf setzte einen Mac mit JavaScriptCore und CDP-Harness voraus; beides gibt es hier nicht. Pushen erst nach Freigabe, damit jede Änderung vor dem Live-Deploy abgenommen werden kann. |
 | 2026-12-05 | **Größe des ISS-Modells hängt allein am Erd-Zoom**: `radius · zoom · ISS_MODELL_ANTEIL` ohne Deckel, `ISS_MODELL_ANTEIL = 0.01`. Sichtbar erst ab 12 CSS-Pixeln (darunter nur der rote Punkt), Einblendung bis 18, Drehgeste ab 42 Pixeln. **Kein eigenes Zoomen/Verschieben** im Modellviereck (`disable-zoom`, `disable-pan`), Modellmaß aus `getDimensions()`. | Der Nutzer wollte die Station wie einen echten Punkt auf der Erde: bei normaler Ansicht nur ein roter Punkt, erst im tiefen Zoom ein Modell, das mit der Kugel mitwächst — und keine zweite, unabhängige Zoom-Ebene. Das echte Verhältnis (109 m zu 6371 km) wäre selbst bei maximalem Zoom nur ein Bruchteil eines Pixels groß; 0.01 entspricht rund 64 km. `getBounds()` gibt es in `model-viewer` 4.3.1 nicht, der alte Aufruf fiel immer auf den Notfallwert zurück. |
+| 2026-12-08 | **Dreh-Empfindlichkeit erst ab Zoom 50 drosseln** (`drehGrad`): bis 50 unverändert, darüber `· (50 / zoom)^1.5`; bei Zoom 150 0,0023 °/px statt 0,012. | Der Nutzer fand das Drehen nur in den neu freigegebenen tiefen Stufen zu empfindlich, bei den bisherigen Stufen aber richtig. Die alte Untergrenze von 0,012 °/px war dort rund sechsmal zu schnell, weil nur noch Bruchteile eines Grades sichtbar sind; die Kurve setzt genau bei 50 ohne Sprung an. |
 | 2026-12-05 | **Globus-Zoom bis 150** (`GLOBE_ZOOM_MAX`), die Sichtweite reicht dann rund 90 km. Das `model-viewer`-Element wächst in Stufen 300 → 480 → 768 px (Faktor 1,6, Herunterschalten erst bei 15 % Luft), die Anzeigegröße bleibt exakt bei `radius · zoom · ISS_MODELL_ANTEIL`; auf der ISS-Kugel setzt Hineinzoomen `userMoved` nicht mehr. | Der Nutzer wollte „ein bisschen näher" an die Station. Bei 150 ist sie rund 400 px groß (Fensterhöhe ~460 px). Ein hochskaliertes 300-px-Bild wäre dort unscharf, deshalb echte Renderauflösung; ohne `userMoved`-Fix wandert die Station in wenigen Sekunden aus dem engen Bild. Weiter hinein lohnt nicht, weil die feinste Karte (0,02°) nur noch Stufen zeigt. |
 
 ---
@@ -105,6 +110,7 @@ und ISS-Live-Globus. Kein Build, kein npm. Auslieferung über GitHub Pages.
 - [ ] ISS-Himmel visuell abnehmen: Dichte, Breite und Verlauf des Milchstraßen-Bandes.
 - [ ] NASA-Modell **im Globus** visuell abnehmen: Größe beim Hineinzoomen bis Zoom
   150, Schärfe der Textur, Helligkeit, Ausrichtung, Drehen ohne Zoom (iPad/Retina).
+- [ ] Dreh-Gefühl bei Zoom 50–150 auf dem iPad abnehmen: zu träge oder passend?
 - [ ] ISS-Globus mit 50m-Kuestenlinien **visuell abnehmen**: Konturen, Bildrate beim Drehen auf dem iPad.
 - [ ] Dritte Stufe (`laender-fein.json`, ab Zoom 8) auf dem iPad abnehmen: Konturen, einmaliger Nachlade-Ruckler, 60 fps.
 - [ ] TLE-Frischepolitik festlegen und umsetzen.
@@ -117,6 +123,7 @@ Neueste Einträge oben. Format: `Datum | Commit | Änderung`.
 
 | Datum      | Commit    | Änderung |
 |------------|-----------|----------|
+| 2026-12-08 | `5060e01` | ISS: Drehen ab Zoom 50 gedrosselt (`(50 / zoom)^1.5`), darunter unveraendert. |
 | 2026-12-05 | `ad576bd` | ISS: Globus-Zoom bis 150, Modell waechst in Stufen (300/480/768 px) in echter Aufloesung, Hineinzoomen hebt die ISS-Zentrierung nicht mehr auf. |
 | 2026-12-05 | `af9de12` | ISS: Modell waechst mit dem Erd-Zoom (kein Deckel, `ISS_MODELL_ANTEIL = 0.01`), unter 12 px nur roter Punkt, Drehen ab 42 px, kein eigenes Zoomen/Verschieben; Groesse aus `getDimensions()`. |
 | 2026-11-14 | `5565c95` | Docs: PROJEKT.md zum ISS-Modell im Globus nachgezogen. |
