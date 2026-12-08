@@ -1205,7 +1205,17 @@ export function mountGlobe(canvasId, statusId, options = {}){
   // Empfindlichkeit schleudert die Kugel nur noch hin und her. Mit diesem
   // Wert folgt der Karteninhalt dem Finger genau so weit, wie man ihn
   // schiebt - wie beim Ziehen in Google Maps.
-  const drehGrad = () => Math.max(0.012, 0.35 / instance.zoom);
+  //
+  // Bis Zoom 50 bleibt das so. Darueber (der 2026 neu freigegebene Bereich bis
+  // 150) wird zusaetzlich gedrosselt: dort sind nur noch Bruchteile eines
+  // Grades zu sehen, und 0,012 Grad je Pixel waeren rund sechsmal zu schnell.
+  // Mit dem Faktor (50 / zoom)^1.5 entspricht bei 150 eine Fensterhoehe Ziehen
+  // ungefaehr dem sichtbaren Ausschnitt.
+  const drehGrad = () => {
+    const basis = Math.max(0.012, 0.35 / instance.zoom);
+    if(instance.zoom <= 50) return basis;
+    return basis * Math.pow(50 / instance.zoom, 1.5);
+  };
 
   const onMove = e => {
     if(!instance.dragging) return;
